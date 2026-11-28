@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>33FF – The Dungeon Escape</title>
+<!-- Polices pixel (si hors-ligne : repli automatique sur une police à chasse fixe) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+/* =====================================================================
+   33FF – THE DUNGEON ESCAPE
+   Fichier unique HTML/CSS/JS. Aucune installation, aucun serveur.
+   Sections : 1. Styles  2. Données (monstres, indices)  3. Moteur
+   ===================================================================== */
+
+:root{
+  --bg:#07040c;
+  --panel:#120a1c;
+  --stone:#2a2038;
+  --stone-hi:#4a3a63;
+  --txt:#e8e0ff;
+  --dim:#8f84a8;
+  --gold:#ffd23f;
+  --red:#ff2e4d;
+  --green:#3dff7a;
+  --cyan:#3de8ff;
+  --magenta:#ff3dd8;
+  --torch:#ff9a2e;
+  --pix:"Press Start 2P", "Courier New", monospace;
+  --read:"VT323", "Courier New", monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;height:100dvh;background:var(--bg);color:var(--txt);overflow:hidden}
+body{-webkit-text-size-adjust:100%;touch-action:manipulation}
+body{font-family:var(--pix);display:flex;justify-content:center;align-items:stretch;user-select:none}
+button{font-family:var(--pix);cursor:pointer;border:none;background:none;color:inherit}
+
+/* ---------- Cadre "borne d'arcade" + effet CRT ---------- */
+#crt{
+  position:relative;width:100%;max-width:880px;height:100%;
+  display:flex;flex-direction:column;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 35%, #1b1030 0%, #0b0613 60%, #050308 100%);
+  box-shadow:0 0 0 4px #1a1026, 0 0 60px #5b2a9a55 inset;
+}
+#crt::before{ /* lignes de balayage */
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:50;
+  background:repeating-linear-gradient(to bottom, rgba(0,0,0,.28) 0 2px, transparent 2px 4px);
+  mix-blend-mode:multiply;
+}
+#crt::after{ /* vignette */
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:51;
+  background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.7) 100%);
+}
+#flash{position:absolute;inset:0;z-index:40;pointer-events:none;opacity:0}
+#flash.red{animation:flashRed .5s ease-out}
+#flash.white{animation:flashWhite .6s ease-out}
+@keyframes flashRed{0%{opacity:.85;background:var(--red)}100%{opacity:0;background:var(--red)}}
+@keyframes flashWhite{0%{opacity:.9;background:#fff}100%{opacity:0;background:#fff}}
+.shake{animation:shake .45s linear}
+@keyframes shake{
+  0%,100%{transform:translate(0,0)}10%{transform:translate(-8px,3px)}20%{transform:translate(7px,-4px)}
+  30%{transform:translate(-6px,-2px)}40%{transform:translate(6px,4px)}50%{transform:translate(-4px,2px)}
+  60%{transform:translate(4px,-3px)}70%{transform:translate(-3px,1px)}80%{transform:translate(2px,-1px)}
+}
+
+/* ---------- Titre toujours visible ---------- */
+header.title{
+  flex:0 0 auto;text-align:center;padding:14px 8px 10px;position:relative;z-index:5;
+  border-bottom:3px solid var(--stone-hi);
+  background:linear-gradient(#1a0f28,#0d0716);
+}
+header.title h1{
+  font-size:clamp(30px,8vw,54px);letter-spacing:6px;color:var(--gold);
+  text-shadow:3px 3px 0 var(--red),6px 6px 0 #5a0a1e;
+  animation:titleGlow 2.4s ease-in-out infinite;
+}
+header.title h2{font-size:clamp(9px,2.6vw,14px);letter-spacing:3px;color:var(--cyan);margin-top:8px;text-shadow:2px 2px 0 #0a3a48}
+@keyframes titleGlow{50%{filter:brightness(1.35)}}
+#muteBtn,#helpBtn{position:absolute;top:10px;font-size:9px;color:var(--dim);padding:6px;border:2px solid var(--stone-hi);background:#0d0716}
+#muteBtn{right:10px} #helpBtn{left:10px}
+#muteBtn:hover,#helpBtn:hover{color:var(--txt)}
+
+/* ---------- Écrans ---------- */
+main{flex:1 1 auto;position:relative;overflow:hidden}
+.screen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;padding:14px;overflow-y:auto;text-align:center}
+.screen.on{display:flex;animation:fadeIn .25s ease-out}
+@keyframes fadeIn{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
+
+.btn{
+  font-size:clamp(11px,2.8vw,15px);padding:14px 22px;margin:8px;color:#1a0a00;
+  background:var(--gold);box-shadow:0 5px 0 #9a6a00, 0 0 0 3px #000;
+  text-transform:uppercase;letter-spacing:2px;transition:transform .05s;
+}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 #9a6a00, 0 0 0 3px #000}
+.btn.ghost{background:transparent;color:var(--cyan);box-shadow:0 0 0 3px var(--cyan)}
+.btn.ghost:active{transform:translateY(2px)}
+.blink{animation:blink 1s steps(2,start) infinite}
+@keyframes blink{to{visibility:hidden}}
+.small{font-size:9px;color:var(--dim);line-height:1.8}
+
+/* ---------- Accueil / difficulté ---------- */
+#s-home .coin{font-size:clamp(10px,2.6vw,13px);color:var(--magenta);margin-bottom:18px}
+.diff-box{border:3px solid var(--stone-hi);background:var(--panel);padding:16px 18px;margin:6px 0 10px;width:min(520px,100%);box-shadow:0 0 0 3px #000, 0 0 30px #3dff7a18 inset}
+.diff-box .lbl{font-size:10px;color:var(--dim);letter-spacing:2px}
+.diff-row{display:flex;align-items:center;justify-content:center;gap:14px;margin:12px 0}
+.diff-row button{font-size:20px;width:54px;height:54px;background:var(--stone);box-shadow:0 4px 0 #120a1c,0 0 0 3px #000;color:var(--gold)}
+.diff-row button:active{transform:translateY(3px);box-shadow:0 1px 0 #120a1c,0 0 0 3px #000}
+#diffNum{font-size:clamp(40px,11vw,64px);color:var(--green);min-width:2.4ch;text-shadow:3px 3px 0 #0a4a1e}
+input[type=range]{width:100%;accent-color:var(--green);height:28px}
+#tierName{font-size:11px;margin-top:6px;letter-spacing:2px}
+#diffInfo{font-family:var(--read);font-size:20px;color:var(--txt);margin-top:8px;line-height:1.1}
+
+/* ---------- HUD ---------- */
+#hud{width:min(760px,100%);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+#hud .k{font-size:9px;color:var(--dim)}
+#hud .v{font-size:clamp(11px,2.8vw,14px);color:var(--gold)}
+.hpwrap{flex:1 1 220px;display:flex;align-items:center;gap:8px}
+.hpbar{flex:1;height:20px;border:3px solid #000;outline:2px solid var(--stone-hi);background:#1a0a10;display:flex;gap:2px;padding:2px}
+.hpbar i{flex:1;background:var(--green);transition:background .2s, opacity .2s}
+.hpbar i.off{opacity:.08}
+.hpbar.mid i{background:var(--gold)} .hpbar.low i{background:var(--red)}
+.hpbar.low{animation:lowPulse .7s ease-in-out infinite}
+@keyframes lowPulse{50%{outline-color:var(--red)}}
+.hpTxt{font-size:12px;min-width:5ch;text-align:right}
+
+/* ---------- Intersection ---------- */
+#ixTitle{font-size:clamp(13px,3.4vw,18px);color:var(--cyan);margin-bottom:12px;letter-spacing:3px}
+#doors{display:grid;grid-template-columns:1fr 1fr;gap:clamp(8px,2.5vw,22px);width:min(760px,100%)}
+.door{
+  display:flex;flex-direction:column;align-items:stretch;background:var(--panel);
+  border:3px solid var(--stone-hi);box-shadow:0 0 0 3px #000;padding:10px;position:relative;
+}
+.arch{ /* passage dessiné en CSS */
+  height:clamp(90px,22vh,170px);margin-bottom:10px;position:relative;
+  background:
+    radial-gradient(ellipse at 50% 110%, #000 0 45%, transparent 46%),
+    repeating-linear-gradient(0deg, var(--stone) 0 16px, #1c1528 16px 18px),
+    var(--stone);
+  border-bottom:4px solid #000;overflow:hidden;
+}
+.arch::before{ /* l'ouverture noire */
+  content:"";position:absolute;left:22%;right:22%;bottom:0;top:18%;
+  background:radial-gradient(ellipse at 50% 100%, #000 60%, #0a0612 100%);
+  border-radius:50% 50% 0 0/40% 40% 0 0;box-shadow:0 0 0 5px #3a2d50;
+}
+.arch::after{ /* torche */
+  content:"";position:absolute;top:22%;width:8px;height:14px;background:var(--torch);
+  box-shadow:0 0 14px 6px #ff9a2e88;animation:torch .18s steps(2) infinite alternate;
+}
+.door.L .arch::after{left:8%} .door.R .arch::after{right:8%}
+@keyframes torch{to{transform:scaleY(.75) translateY(2px);box-shadow:0 0 10px 4px #ff9a2e66}}
+.clue{
+  font-family:var(--read);font-size:clamp(19px,4.6vw,25px);line-height:1.05;color:var(--txt);
+  min-height:5.4em;flex:1 1 auto;display:block;text-align:center;padding:4px 2px 10px;
+}
+.clue::before{content:"« ";color:var(--dim)} .clue::after{content:" »";color:var(--dim)}
+.choose{font-size:clamp(13px,3.6vw,18px);padding:16px 6px;margin:0;width:100%}
+.door.L .choose{background:var(--red);color:#1a0004;box-shadow:0 5px 0 #8a0a1e,0 0 0 3px #000}
+.door.R .choose{background:var(--green);color:#001a08;box-shadow:0 5px 0 #0a7a32,0 0 0 3px #000}
+.door.L{border-color:#7a1a2a} .door.R{border-color:#1a7a3a}
+.door.picked{outline:3px solid var(--gold)}
+.locked .choose{pointer-events:none;opacity:.55}
+
+/* ---------- Rencontre ---------- */
+#s-meet{background:rgba(5,2,8,.92);z-index:10}
+#meetBox{border:4px solid var(--red);background:#150810;padding:18px 16px;width:min(520px,100%);box-shadow:0 0 0 4px #000,0 0 50px #ff2e4d55}
+#meetBox .tag{font-size:10px;color:var(--red);letter-spacing:3px}
+#sprite{width:min(200px,46vw);height:auto;aspect-ratio:1;image-rendering:pixelated;margin:12px auto;display:block;animation:monIn .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes monIn{0%{transform:scale(0) rotate(-20deg);filter:brightness(4)}100%{transform:none;filter:none}}
+#sprite.idle{animation:monIdle .6s steps(2) infinite}
+@keyframes monIdle{50%{transform:translateY(-6px) scale(1.04)}}
+#meetName{font-size:clamp(14px,4vw,20px);color:var(--gold);margin:4px 0 6px;line-height:1.4}
+#meetRef{font-family:var(--read);font-size:18px;color:var(--dim)}
+#meetDmg{font-size:clamp(22px,6vw,34px);color:var(--red);margin:12px 0;text-shadow:3px 3px 0 #4a0010;animation:dmgPop .6s ease-out}
+@keyframes dmgPop{0%{transform:scale(2.2);opacity:0}60%{transform:scale(.9);opacity:1}100%{transform:none}}
+#meetHP{margin:6px 0 12px}
+
+/* ---------- Passage sûr ---------- */
+#s-safe{z-index:9;background:rgba(2,10,5,.85)}
+#s-safe .big{font-size:clamp(16px,5vw,26px);color:var(--green);text-shadow:3px 3px 0 #0a4a1e}
+#s-safe .sub{font-family:var(--read);font-size:22px;margin-top:12px;color:var(--txt)}
+
+/* ---------- Mort ---------- */
+#s-dead{background:#0a0003;z-index:20}
+#s-dead .l1{font-size:clamp(24px,7vw,46px);color:var(--red);text-shadow:4px 4px 0 #3a0008;animation:glitch 1.2s steps(1) infinite}
+#s-dead .l2{font-size:clamp(14px,4vw,22px);margin:34px 0;color:var(--gold);padding:16px 22px;background:transparent;box-shadow:0 0 0 3px var(--gold)}
+#s-dead .l2:hover{background:var(--gold);color:#000}
+#s-dead .l3{font-size:clamp(16px,5vw,28px);color:var(--txt);letter-spacing:4px}
+#deadCause{font-family:var(--read);font-size:20px;color:var(--dim);margin-top:26px}
+@keyframes glitch{
+  0%{transform:none;text-shadow:4px 4px 0 #3a0008}
+  20%{transform:translate(-3px,1px);text-shadow:-4px 0 var(--cyan),4px 0 var(--red)}
+  22%{transform:none}
+  60%{transform:translate(2px,-1px) skewX(8deg);text-shadow:3px 0 var(--magenta)}
+  62%{transform:none;text-shadow:4px 4px 0 #3a0008}
+}
+.drip{position:absolute;top:-20px;width:6px;background:var(--red);animation:drip linear forwards;opacity:.8}
+@keyframes drip{to{transform:translateY(120vh)}}
+
+/* ---------- Victoire ---------- */
+#s-win{z-index:20;background:radial-gradient(circle at 50% 40%, #2a2000 0%, #070400 70%)}
+#s-win .l1{font-size:clamp(18px,5.4vw,36px);color:var(--gold);text-shadow:4px 4px 0 #7a4a00;animation:titleGlow .8s ease-in-out infinite}
+#s-win .l2{font-size:clamp(16px,4.6vw,30px);color:var(--green);margin:22px 0 26px;text-shadow:3px 3px 0 #0a4a1e}
+#winStats{font-family:var(--read);font-size:22px;line-height:1.2;margin-bottom:16px}
+.spark{position:absolute;width:8px;height:8px;pointer-events:none;animation:spark 1.6s ease-out forwards}
+@keyframes spark{to{transform:translate(var(--dx),var(--dy));opacity:0}}
+
+/* ---------- Bestiaire / Aide ---------- */
+#s-book,#s-help{justify-content:flex-start;z-index:15;background:rgba(7,4,12,.97)}
+#s-book h3,#s-help h3{font-size:14px;color:var(--gold);margin:8px 0 14px}
+#bookList{width:min(760px,100%);display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:12px}
+.card{border:2px solid var(--stone-hi);background:var(--panel);padding:8px;text-align:left;display:flex;gap:8px;align-items:flex-start}
+.card canvas{width:48px;height:48px;image-rendering:pixelated;flex:0 0 auto}
+.card .n{font-size:9px;color:var(--gold);line-height:1.5}
+.card .c{font-family:var(--read);font-size:17px;line-height:1;margin-top:4px}
+.card .d{font-size:8px;color:var(--red);margin-top:6px}
+.card.unk{opacity:.45}
+#s-help .txt{font-family:var(--read);font-size:21px;line-height:1.15;text-align:left;width:min(640px,100%)}
+#s-help .txt b{color:var(--gold);font-weight:normal}
+
+/* ---------- Copyright ---------- */
+#copy{flex:0 0 auto;text-align:center;font-size:8px;letter-spacing:2px;color:var(--dim);padding:8px 6px 10px;border-top:3px solid var(--stone-hi);background:#0d0716;position:relative;z-index:5}
+
+@media (max-width:520px){
+  .door{padding:6px}
+  .clue{min-height:6.2em}
+  #hud .k{font-size:8px}
+}
+</style>
+</head>
+<body>
+<div id="crt">
+  <div id="flash"></div>
+
+  <!-- Titre toujours visible -->
+  <header class="title">
+    <button id="helpBtn" title="Règles">?</button>
+    <h1>33FF</h1>
+    <h2>THE DUNGEON ESCAPE</h2>
+    <button id="muteBtn" title="Son">SON:ON</button>
+  </header>
+
+  <main>
+    <!-- ÉCRAN D'ACCUEIL + SÉLECTEUR DE DIFFICULTÉ -->
+    <section id="s-home" class="screen on">
+      <div class="coin blink">INSERT COIN · PRESS START</div>
+      <div class="diff-box">
+        <div class="lbl">DIFFICULTÉ = MONSTRES = INTERSECTIONS</div>
+        <div class="diff-row">
+          <button id="dMinus" aria-label="moins">−</button>
+          <div id="diffNum">10</div>
+          <button id="dPlus" aria-label="plus">+</button>
+        </div>
+        <input id="diffRange" type="range" min="1" max="33" value="10" aria-label="Difficulté">
+        <div id="tierName"></div>
+        <div id="diffInfo"></div>
+      </div>
+      <button class="btn" id="startBtn">START</button>
+      <button class="btn ghost" id="bookBtn">BESTIAIRE</button>
+      <p class="small" style="margin-top:10px">← / → ou A / D au clavier · ENTRÉE pour continuer</p>
+    </section>
+
+    <!-- ÉCRAN DE JEU : INTERSECTION -->
+    <section id="s-game" class="screen">
+      <div id="hud">
+        <div><div class="k">VIE</div></div>
+        <div class="hpwrap"><div class="hpbar" id="hpBar"></div><div class="hpTxt" id="hpTxt">100%</div></div>
+        <div style="text-align:right"><div class="k">TEMPS</div><div class="v" id="timer">0:00</div></div>
+      </div>
+      <div id="ixTitle">INTERSECTION 01</div>
+      <div id="doors">
+        <div class="door L">
+          <div class="arch"></div>
+          <div class="clue" id="clueL"></div>
+          <button class="btn choose" id="goL">◀ LEFT</button>
+        </div>
+        <div class="door R">
+          <div class="arch"></div>
+          <div class="clue" id="clueR"></div>
+          <button class="btn choose" id="goR">RIGHT ▶</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ÉCRAN DE RENCONTRE -->
+    <section id="s-meet" class="screen">
+      <div id="meetBox">
+        <div class="tag">⚠ RENCONTRE ⚠</div>
+        <canvas id="sprite" width="13" height="13"></canvas>
+        <div id="meetName"></div>
+        <div id="meetRef"></div>
+        <div id="meetDmg"></div>
+        <div class="hpwrap" id="meetHP"><div class="hpbar" id="meetBar"></div><div class="hpTxt" id="meetTxt"></div></div>
+        <div id="meetMsg" class="small" style="margin-bottom:10px"></div>
+        <button class="btn" id="fleeBtn">CONTINUER ▶</button>
+      </div>
+    </section>
+
+    <!-- PASSAGE SANS DANGER -->
+    <section id="s-safe" class="screen">
+      <div class="big">PASSAGE SÛR</div>
+      <div class="sub" id="safeSub">Vous poursuivez votre chemin…</div>
+    </section>
+
+    <!-- DÉFAITE (texte imposé) -->
+    <section id="s-dead" class="screen">
+      <div class="l1">YOU ARE DEAD</div>
+      <button class="l2" id="retryBtn">TRY AGAIN</button>
+      <div class="l3">GAME OVER</div>
+      <div id="deadCause"></div>
+    </section>
+
+    <!-- VICTOIRE -->
+    <section id="s-win" class="screen">
+      <div class="l1">CONGRATULATIONS!</div>
+      <div class="l2">YOU ESCAPED!</div>
+      <div id="winStats"></div>
+      <button class="btn" id="againBtn">REJOUER</button>
+    </section>
+
+    <!-- BESTIAIRE (monstres déjà rencontrés) -->
+    <section id="s-book" class="screen">
+      <h3>BESTIAIRE · <span id="bookCount"></span></h3>
+      <div id="bookList"></div>
+      <button class="btn" id="bookClose">RETOUR</button>
+    </section>
+
+    <!-- AIDE -->
+    <section id="s-help" class="screen">
+      <h3>RÈGLES</h3>
+      <div class="txt">
+        <p>Vous êtes enfermé dans un cachot. Chaque intersection n'offre que <b>deux passages : LEFT ou RIGHT</b>.</p><br>
+        <p>Derrière chaque passage : un <b>monstre du Fiend Folio</b> ou rien. Parfois les deux passages cachent un monstre : il faut alors <b>choisir le moins dangereux</b> et l'affronter.</p><br>
+        <p>Il n'existe qu'<b>un seul chemin</b> qui coûte au plus 99 % de vie. Tous les autres coûtent 100 % ou plus : <b>une seule erreur est fatale</b>.</p><br>
+        <p>Chaque monstre a un <b>indice permanent</b> et des <b>dégâts fixes</b>, identiques d'une partie à l'autre. Apprenez-les.</p><br>
+        <p>La difficulté (1 à 33) = le nombre d'intersections, chacune cachant un monstre à éviter.</p>
+      </div>
+      <button class="btn" id="helpClose" style="margin-top:16px">RETOUR</button>
+    </section>
+  </main>
+  <footer id="copy">© PhilouCerise 2026</footer>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+   2. DONNÉES
+   ---------------------------------------------------------------------
+   Source : Fiend Folio (AD&D 1re éd., traduction française Donjon du
+   Dragon). "page" = numéro imprimé en bas de page du livre.
+
+   CONVENTION DE DÉGÂTS (adaptation pour le jeu, signalée comme telle) :
+   - On retient le MAXIMUM de l'attaque principale du bloc "DÉGÂTS/ATTAQUE".
+   - Attaque principale = l'attaque la plus forte du bloc (voir "attack").
+   - Le héros est considéré comme ayant 20 points de vie (adaptation),
+     donc 1 point de dégât = 5 % de vie.  dégâts % = max × DMG_FACTOR.
+   Les indices et les dégâts sont FIXES : ils ne changent jamais.
+   ===================================================================== */
+const DMG_FACTOR = 5;
+
+// Classés du moins au plus dangereux (sert seulement à l'affichage du bestiaire).
+const MONSTERS = [
+ {id:"galltrit",   name:"GALLTRIT",              page:39, attack:"Morsure",                 dice:"1–2",  max:2,
+  clue:"Une puanteur de charogne et d'excréments… quelque chose de minuscule bat des ailes."},
+ {id:"mioche",     name:"MIOCHE",                page:63, attack:"Morsure",                 dice:"1–3",  max:3,
+  clue:"Des trottinements et de petits couinements aigus courent au-dessus du plafond."},
+ {id:"sangsue",    name:"SANGSUE GUTTURALE",     page:81, attack:"Morsure (succion)",       dice:"1–3",  max:3,
+  clue:"Une flaque d'eau douce, claire et tentante, où flottent quelques brindilles."},
+ {id:"cobra",      name:"COBRA DE FER",          page:21, attack:"Morsure",                 dice:"1–3",  max:3,
+  clue:"Un léger bruissement glisse sur les dalles… puis plus rien. Aucune chaleur."},
+ {id:"almiraj",    name:"AL-MI'RAJ",             page:11, attack:"Corne",                   dice:"1–4",  max:4,
+  clue:"Des touffes de poil jaune accrochées à l'entrée d'une petite grotte."},
+ {id:"punaise",    name:"PUNAISE TUEUSE",        page:75, attack:"Morsure (mâle)",          dice:"1–4",  max:4,
+  clue:"Un bourdonnement grave, comme celui d'une énorme mouche bleue."},
+ {id:"rampant",    name:"RAMPANT OBSCUR",        page:78, attack:"Dague",                   dice:"1–4",  max:4,
+  clue:"Votre torche faiblit soudain, comme étouffée par les ténèbres du couloir."},
+ {id:"serpentfeu", name:"SERPENT DE FEU",        page:81, attack:"Morsure",                 dice:"1–4",  max:4,
+  clue:"Un brasero rougeoie au fond ; des gemmes scintillent parmi les braises."},
+ {id:"xvart",      name:"XVART",                 page:98, attack:"Petite épée",             dice:"2–5",  max:5,
+  clue:"Des haillons abandonnés et l'éclat furtif d'yeux orange au ras du sol."},
+ {id:"huecuva",    name:"HUECUVA",               page:52, attack:"Coup",                    dice:"1–6",  max:6,
+  clue:"Une silhouette décharnée, vêtue d'une robe, se tient immobile dans une niche."},
+ {id:"diablotin",  name:"DIABLOTIN HURLANT",     page:27, attack:"Queue barbelée",          dice:"1–6",  max:6,
+  clue:"Un hurlement strident, ininterrompu, vous vrille les tympans."},
+ {id:"traqueur",   name:"TRAQUEUR OBSCUR",       page:91, attack:"Coup",                    dice:"1–6",  max:6,
+  clue:"Un mur de brouillard épais et immobile bouche le passage."},
+ {id:"norker",     name:"NORKER",                page:66, attack:"Massue (crocs 1–3 écartés)", dice:"1–6", max:6,
+  clue:"Des grognements de hobgobelin et le choc mat de massues sur la pierre."},
+ {id:"oeiltueur",  name:"ŒIL TUEUR",             page:67, attack:"Anneaux constricteurs",   dice:"1–6",  max:6,
+  clue:"Dans l'obscurité, un œil immense attend que votre lumière l'atteigne."},
+ {id:"penanggalan",name:"PENANGGALAN",           page:70, attack:"Morsure",                 dice:"1–6",  max:6,
+  clue:"Une forte odeur de vinaigre s'échappe d'une grande cuve dissimulée."},
+ {id:"ettercap",   name:"ETTERCAP",              page:35, attack:"Morsure venimeuse",       dice:"1–8",  max:8,
+  clue:"Des fils argentés, très fins et très solides, sont tendus en travers du couloir."},
+ {id:"kyuss",      name:"FILS DE KYUSS",         page:37, attack:"Coup",                    dice:"1–8",  max:8,
+  clue:"De gros asticots verdâtres se tortillent sur le sol. Une peur glacée vous saisit."},
+ {id:"necrophidius",name:"NÉCROPHIDIUS",         page:65, attack:"Morsure",                 dice:"1–8",  max:8,
+  clue:"De longues vertèbres blanchies dessinent une traînée sinueuse, terminée par un crâne."},
+ {id:"enveloppeur",name:"ENVELOPPEUR",           page:34, attack:"Poing",                   dice:"1–8",  max:8,
+  clue:"Des vêtements et des armes gisent en tas… mais aucun os, aucun corps."},
+ {id:"crochorreur",name:"CROCHORREUR",           page:22, attack:"Griffe-crochet",          dice:"1–8",  max:8,
+  clue:"Des cliquetis secs se répondent dans les galeries, comme des carapaces frappées."},
+ {id:"demombre",   name:"DÉMON D'OMBRE",         page:25, attack:"Morsure",                 dice:"1–8",  max:8,
+  clue:"Une ombre s'étire sur le mur… sans que rien, dans le couloir, ne la projette."},
+ {id:"caryatide",  name:"CARYATIDE",             page:16, attack:"Épée",                    dice:"2–8",  max:8,
+  clue:"Une fine colonne de pierre, étrangement asymétrique, garde l'entrée d'une salle."},
+ {id:"drake",      name:"DRAKE IGNÉ",            page:30, attack:"Morsure (souffle 2–16 écarté)", dice:"2–8", max:8,
+  clue:"La roche est noircie de brûlures ; une chaleur sèche monte du passage."},
+ {id:"chientrepas",name:"CHIEN DU TRÉPAS",       page:20, attack:"Morsure (par tête)",      dice:"1–10", max:10,
+  clue:"Un aboiement double résonne, comme si une seule bête avait deux gueules."},
+ {id:"daemongardien",name:"DAEMON GARDIEN",      page:23, attack:"Griffe",                  dice:"1–12", max:12,
+  clue:"Un coffre scellé de runes, et devant lui une respiration lente, patiente."},
+ {id:"osquip",     name:"OSQUIP",                page:68, attack:"Morsure",                 dice:"2–12", max:12,
+  clue:"Des terriers percés au ras du sol et le grattement d'innombrables pattes."},
+ {id:"mezzodaemon",name:"MEZZODAEMON",           page:62, attack:"Griffe cornée",           dice:"7–12", max:12,
+  clue:"Une porte de fer labourée de griffures profondes, faites par des mains cornées."},
+ {id:"trollgeant", name:"TROLL GÉANT",           page:93, attack:"Massue à pointes",        dice:"2–16", max:16,
+  clue:"Une énorme massue à pointes a creusé la roche ; une odeur fauve imprègne l'air."},
+ {id:"revenant",   name:"REVENANT",              page:79, attack:"Étranglement",            dice:"2–16", max:16,
+  clue:"Une odeur de chair en décomposition, et des pas lents qui ne s'arrêtent jamais."},
+ {id:"slaadrouge", name:"SLAAD ROUGE",           page:82, attack:"Morsure",                 dice:"2–16", max:16,
+  clue:"Un coassement énorme, puis des bonds lourds qui font trembler le sol."},
+ {id:"khargra",    name:"KHARGRA",               page:56, attack:"Morsure",                 dice:"3–18", max:18,
+  clue:"La paroi ondule comme si quelque chose y nageait… votre armure se met à tinter."},
+ {id:"rapporteur", name:"RAPPORTEUR",            page:78, attack:"Couperet (×4)",           dice:"3–18", max:18,
+  clue:"Des lueurs de feu, de givre et de foudre clignotent au loin, à hauteur d'éléphant."},
+ {id:"lezardimperial",name:"HOMME-LÉZARD IMPÉRIAL",page:50, attack:"Trident",              dice:"5–20", max:20,
+  clue:"Une rivière souterraine ; sur la berge, des os humains et l'empreinte d'un trident."}
+];
+
+// Indices des passages SANS DANGER (pool fixe, jamais utilisé par un monstre).
+// Certains sont volontairement inquiétants : l'ambiance ne suffit pas à trancher.
+const SAFE_CLUES = [
+ "Un courant d'air frais semble provenir du couloir.",
+ "Des gouttes d'eau tombent à intervalles réguliers.",
+ "Le sol est couvert d'une fine poussière que rien n'a foulée.",
+ "Une vieille torche éteinte est encore fixée au mur.",
+ "Des marches usées descendent en pente douce.",
+ "Des racines noueuses percent la voûte.",
+ "Une mousse phosphorescente répand une faible lueur verte.",
+ "Quelques rats détalent à votre approche.",
+ "Une odeur de terre humide et de champignons.",
+ "Des inscriptions effacées couvrent les murs.",
+ "Une chaîne rouillée pend du plafond et oscille à peine.",
+ "Un squelette très ancien, écroulé, serre une lanterne vide.",
+ "L'écho de vos pas se perd au loin.",
+ "Une brise tiède porte une vague odeur d'herbe.",
+ "De vieilles toiles d'araignée, grises et poussiéreuses.",
+ "Un mince ruisseau coule le long de la paroi.",
+ "La voûte s'élève et le couloir s'élargit.",
+ "Des débris de tonneaux brisés jonchent le sol.",
+ "Une flèche peinte, à demi effacée, pointe vers l'avant.",
+ "Une grille ouverte, rongée par la rouille.",
+ "Le froid de la pierre vous saisit. Rien ne bouge.",
+ "Une chauve-souris solitaire passe sans un bruit.",
+ "Quelques pièces de cuivre oubliées scintillent au sol.",
+ "Le plafond est si bas qu'il faut se courber.",
+ "Des traces de bottes anciennes, figées dans la boue sèche.",
+ "Une statue décapitée depuis des siècles.",
+ "Le grondement lointain d'une cascade.",
+ "Un parfum de cire, comme une bougie qu'on vient d'éteindre.",
+ "Des champignons blancs poussent en cercle parfait.",
+ "Une porte de bois entrouverte grince doucement.",
+ "Le vent siffle à travers une fissure.",
+ "Des ossements d'animaux, rongés et très anciens.",
+ "Un écho de voix humaines, très lointain, puis le silence.",
+ "Une corde à nœuds pend le long d'un puits sec.",
+ "Le sol est sablé, et la pente remonte légèrement."
+];
+
+// Paliers d'affichage pour le sélecteur de difficulté.
+const TIERS = [
+  {upTo:5,  name:"NOVICE",      color:"#3dff7a"},
+  {upTo:12, name:"AVENTURIER",  color:"#9dff3d"},
+  {upTo:20, name:"VÉTÉRAN",     color:"#ffd23f"},
+  {upTo:27, name:"HÉROS",       color:"#ff9a2e"},
+  {upTo:32, name:"CHAMPION",    color:"#ff2e4d"},
+  {upTo:33, name:"LÉGENDE",     color:"#ff3dd8"}
+];
+
+/* =====================================================================
+   3. MOTEUR
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const dmgPct = m => m.max * DMG_FACTOR;
+
+/* ---------- Générateur aléatoire (une graine par partie) ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function shuffle(arr,rnd){const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function hashStr(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+
+/* ---------- Génération du labyrinthe ----------
+   DIFFICULTÉ N => EXACTEMENT N INTERSECTIONS.
+   Chaque intersection contient exactement UN monstre "piège" (le mauvais
+   choix) : N intersections = N monstres à identifier et à éviter.
+   Certaines intersections cachent en plus, de l'autre côté, un monstre plus
+   faible qu'il faut affronter (type "D") ; les autres ont un passage sûr ("S").
+   RÈGLE : un seul chemin coûte au plus 99 % ; tous les autres ≥ 100 %.
+   - Chemin gagnant = passage sûr ou monstre faible. Son coût W ≤ 99 %.
+   - Écart minimal t = 100 − W : chaque piège coûte ≥ (côté gagnant) + t.
+   - Les choix étant indépendants, une seule erreur coûte déjà ≥ W + t
+     = 100 % : tout autre chemin tue. Le chemin gagnant est unique.
+   - Dès 2 intersections, le chemin gagnant traverse au moins un monstre.
+   - Les monstres sont tous différents tant que possible ; au-delà de 33
+     emplacements, un monstre peut réapparaître (même indice, mêmes dégâts).
+   - validateDungeon() revérifie la règle sur chaque partie générée. */
+function tryPlan(n, rnd){
+  const used = new Map();
+  const pick = test => {
+    const c = MONSTERS.filter(test);
+    const fresh = c.filter(m => !used.has(m.id));
+    const pool = fresh.length ? fresh : c.filter(m => used.get(m.id) < 2);
+    if(!pool.length) return null;
+    const m = pool[Math.floor(rnd()*pool.length)];
+    used.set(m.id, (used.get(m.id)||0) + 1);
+    return m;
+  };
+  // 1) nombre d'intersections à deux monstres, puis monstres du chemin gagnant
+  const d = n === 1 ? 0 : 1 + Math.floor(rnd() * Math.min(n, 4));
+  const win = []; let W = 0;
+  for(let i=0;i<d;i++){
+    const m = pick(x => W + dmgPct(x) <= 99);
+    if(!m) return null;
+    win.push(m); W += dmgPct(m);
+  }
+  const t = 100 - W;
+  const nodes = [];
+  // 2) intersections D : monstre faible (à affronter) vs piège ≥ faible + t
+  for(const a of win){
+    const b = pick(x => dmgPct(x) >= dmgPct(a) + t);
+    if(!b) return null;
+    nodes.push({good:a, bad:b});
+  }
+  // 3) intersections S : passage sûr vs piège ≥ t
+  for(let i=d;i<n;i++){
+    const b = pick(x => dmgPct(x) >= t);
+    if(!b) return null;
+    nodes.push({good:null, bad:b});
+  }
+  // un monstre ne réapparaît que si les 33 ne suffisent pas (N + D > 33)
+  const dups = [...used.values()].reduce((s,c) => s + c - 1, 0);
+  if(dups > Math.max(0, n + d - 33)) return null;
+  return {nodes, W};
+}
+function buildDungeon(n, seed){
+  const rnd = mulberry32(seed);
+  for(let k=0; k<60000; k++){
+    const plan = tryPlan(n, rnd);
+    if(!plan) continue;
+    const safe = shuffle(SAFE_CLUES, rnd);
+    let si = 0;
+    const path = shuffle(plan.nodes, rnd).map(nd => {
+      const good = nd.good ? {monster:nd.good, clue:nd.good.clue} : {monster:null, clue:safe[si++]};
+      const bad  = {monster:nd.bad, clue:nd.bad.clue};
+      return rnd() < .5 ? {L:good, R:bad, best:"L"} : {L:bad, R:good, best:"R"};
+    });
+    validateDungeon(path, n);
+    return path;
+  }
+  throw new Error("Aucun labyrinthe trouvé pour N=" + n);
+}
+const cost = side => side.monster ? dmgPct(side.monster) : 0;
+function validateDungeon(path, n){
+  if(path.length !== n) throw new Error("Nombre d'intersections invalide");
+  if(path.some(p => !p[p.best === "L" ? "R" : "L"].monster)) throw new Error("Intersection sans piège");
+  const W = path.reduce((s,p) => s + cost(p[p.best]), 0);
+  if(W > 99) throw new Error("Chemin gagnant trop coûteux");
+  for(const p of path){
+    const other = p.best === "L" ? p.R : p.L;
+    if(W - cost(p[p.best]) + cost(other) < 100) throw new Error("Second chemin survivable");
+  }
+}
+// Coût du chemin gagnant (débogage) : path.reduce((s,p)=>s+cost(p[p.best]),0)
+
+/* ---------- État de partie ---------- */
+const S = { diff:10, hp:100, i:0, path:[], hits:[], t0:0, timerId:null, busy:false };
+
+/* ---------- Bestiaire persistant (si le navigateur le permet) ---------- */
+let seen = {};
+try{ seen = JSON.parse(localStorage.getItem("33ff_seen") || "{}") || {}; }catch(e){ seen = {}; }
+function markSeen(id){ seen[id] = true; try{ localStorage.setItem("33ff_seen", JSON.stringify(seen)); }catch(e){} }
+
+/* ---------- Sons 8-bit (WebAudio, sans fichier) ---------- */
+let audio=null, muted=false;
+try{ muted = localStorage.getItem("33ff_mute")==="1"; }catch(e){}
+function ac(){ if(!audio){ try{ audio = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } return audio; }
+function beep(freq, dur, type="square", vol=.08, slide=0, delay=0){
+  if(muted) return; const a = ac(); if(!a) return;
+  const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(30,freq+slide), t+dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t+dur);
+  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t+dur+.02);
+}
+function noise(dur=.3, vol=.12){
+  if(muted) return; const a = ac(); if(!a) return;
+  const b = a.createBuffer(1, a.sampleRate*dur, a.sampleRate), d = b.getChannelData(0);
+  for(let i=0;i<d.length;i++) d[i] = (Math.random()*2-1) * (1-i/d.length);
+  const s = a.createBufferSource(), g = a.createGain(); g.gain.value = vol;
+  s.buffer = b; s.connect(g); g.connect(a.destination); s.start();
+}
+const SFX = {
+  click: () => beep(660,.06),
+  step:  () => { beep(220,.05,"triangle",.1); beep(180,.05,"triangle",.1,0,.12); },
+  safe:  () => { beep(523,.09,"square",.06); beep(659,.09,"square",.06,0,.09); beep(784,.14,"square",.06,0,.18); },
+  hit:   () => { noise(.35,.18); beep(140,.35,"sawtooth",.12,-90); },
+  roar:  () => beep(90,.5,"sawtooth",.1,40),
+  dead:  () => { [392,330,262,196,131].forEach((f,i)=>beep(f,.28,"square",.09,0,i*.22)); },
+  win:   () => { [523,659,784,1047,784,1047,1319].forEach((f,i)=>beep(f,.14,"square",.07,0,i*.11)); }
+};
+
+/* ---------- Sprites de monstres (pixel art généré, original) ----------
+   Chaque monstre reçoit un sprite 13×13 symétrique, toujours identique
+   (graine = son identifiant). Pour utiliser votre propre illustration,
+   ajoutez  image:"monstre.png"  dans son entrée MONSTERS. */
+function drawSprite(canvas, m){
+  const ctx = canvas.getContext("2d"), W = 13;
+  canvas.width = W; canvas.height = W; ctx.clearRect(0,0,W,W);
+  if(m.image){
+    const img = new Image(); img.onload = () => { canvas.width = 128; canvas.height = 128; canvas.getContext("2d").drawImage(img,0,0,128,128); };
+    img.src = m.image; return;
+  }
+  const rnd = mulberry32(hashStr(m.id));
+  const danger = Math.min(1, dmgPct(m)/40);
+  const hue = Math.floor(rnd()*360);
+  const body = `hsl(${hue},70%,${45 - danger*10}%)`;
+  const shade = `hsl(${hue},70%,${25 - danger*8}%)`;
+  const hi = `hsl(${(hue+40)%360},90%,70%)`;
+  const eye = danger > .5 ? "#ff2e4d" : "#ffd23f";
+  const half = 7, grid = [];
+  for(let y=0;y<W;y++){
+    grid[y] = [];
+    for(let x=0;x<half;x++){
+      // densité plus forte au centre, et plus forte pour les monstres dangereux
+      const dist = Math.abs(x-6)/6 + Math.abs(y-6)/9;
+      grid[y][x] = rnd() < (0.85 - dist*0.55 + danger*0.15) ? 1 : 0;
+    }
+  }
+  grid[6][6] = grid[5][6] = grid[7][6] = 1;   // colonne centrale pleine
+  for(let y=0;y<W;y++) for(let x=0;x<W;x++){
+    const sx = x < half ? x : W-1-x;
+    if(!grid[y][sx]) continue;
+    const edge = !(grid[y-1]&&grid[y-1][sx]) || !(grid[y+1]&&grid[y+1][sx]);
+    ctx.fillStyle = edge ? shade : (rnd() < .12 ? hi : body);
+    ctx.fillRect(x,y,1,1);
+  }
+  const ey = 3 + Math.floor(rnd()*3), ex = 3 + Math.floor(rnd()*2);
+  ctx.fillStyle = "#000"; ctx.fillRect(ex-1,ey,3,2); ctx.fillRect(W-ex-2,ey,3,2);
+  ctx.fillStyle = eye;   ctx.fillRect(ex,ey,1,1);   ctx.fillRect(W-ex-1,ey,1,1);
+  ctx.fillStyle = "#fff"; ctx.fillRect(4,ey+4,1,1); ctx.fillRect(6,ey+4,1,1); ctx.fillRect(8,ey+4,1,1); // crocs
+}
+
+/* ---------- Jauge de vie ---------- */
+const SEGS = 20;
+function buildBar(el){ el.innerHTML = ""; for(let i=0;i<SEGS;i++) el.appendChild(document.createElement("i")); }
+function setBar(el, txtEl, hp){
+  const on = Math.ceil(hp / (100/SEGS));
+  [...el.children].forEach((s,i) => s.classList.toggle("off", i >= on));
+  el.classList.toggle("mid", hp <= 50 && hp > 25);
+  el.classList.toggle("low", hp <= 25);
+  txtEl.textContent = Math.max(0,hp) + "%";
+  txtEl.style.color = hp <= 25 ? "var(--red)" : hp <= 50 ? "var(--gold)" : "var(--green)";
+}
+
+/* ---------- Navigation entre écrans ---------- */
+let overlay = null;
+function show(id){
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("on"));
+  $(id).classList.add("on");
+}
+function showOver(id){ $(id).classList.add("on"); overlay = id; }
+function hideOver(){ if(overlay){ $(overlay).classList.remove("on"); overlay = null; } }
+function fx(cls){ const f = $("flash"); f.className = ""; void f.offsetWidth; f.className = cls; }
+function shake(){ const c = $("crt"); c.classList.remove("shake"); void c.offsetWidth; c.classList.add("shake"); }
+
+/* ---------- Accueil : sélecteur de difficulté ---------- */
+function setDiff(v){
+  S.diff = Math.max(1, Math.min(33, v|0));
+  $("diffNum").textContent = S.diff;
+  $("diffRange").value = S.diff;
+  const tier = TIERS.find(t => S.diff <= t.upTo);
+  $("tierName").textContent = "RANG : " + tier.name;
+  $("tierName").style.color = tier.color;
+  $("diffInfo").innerHTML =
+    `${S.diff} intersection${S.diff>1?"s":""} · ${S.diff} monstre${S.diff>1?"s":""} à éviter<br>` +
+    `un seul chemin survivable · une seule erreur = mort`;
+  try{ localStorage.setItem("33ff_diff", S.diff); }catch(e){}
+}
+
+/* ---------- Partie ---------- */
+function startGame(){
+  ac(); SFX.click();
+  S.hp = 100; S.i = 0; S.hits = []; S.busy = false;
+  S.path = buildDungeon(S.diff, (Date.now() ^ Math.floor(Math.random()*1e9)) >>> 0);
+  buildBar($("hpBar")); setBar($("hpBar"), $("hpTxt"), S.hp);
+  S.t0 = Date.now(); clearInterval(S.timerId);
+  S.timerId = setInterval(tick, 250); tick();
+  hideOver(); show("s-game"); renderIntersection();
+}
+function fmt(ms){ const s = Math.floor(ms/1000); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); }
+function tick(){ $("timer").textContent = fmt(Date.now() - S.t0); }
+
+function renderIntersection(){
+  const node = S.path[S.i];
+  $("ixTitle").textContent = `INTERSECTION ${String(S.i+1).padStart(2,"0")} / ${String(S.path.length).padStart(2,"0")}`;
+  $("clueL").textContent = node.L.clue; $("clueR").textContent = node.R.clue;
+  document.querySelectorAll(".door").forEach(d => d.classList.remove("picked"));
+  $("doors").classList.remove("locked");
+  S.busy = false;
+}
+
+function choose(side){
+  if(S.busy || !$("s-game").classList.contains("on") || overlay) return;
+  S.busy = true; $("doors").classList.add("locked");
+  document.querySelector(".door." + side).classList.add("picked");
+  SFX.step();
+  const node = S.path[S.i];
+  const pick = node[side];
+  setTimeout(() => pick.monster ? meet(pick.monster) : safePassage(), 320);
+}
+
+function safePassage(){
+  SFX.safe();
+  const last = S.i === S.path.length - 1;
+  $("safeSub").textContent = last ? "Une lumière au bout du tunnel…" : "Vous poursuivez votre chemin…";
+  showOver("s-safe");
+  setTimeout(() => { hideOver(); advance(); }, 750);
+}
+
+function meet(m){
+  const dmg = dmgPct(m);
+  S.hp = Math.max(0, S.hp - dmg);
+  S.hits.push(m);
+  markSeen(m.id);
+  // Affichage de la rencontre
+  const cv = $("sprite"); drawSprite(cv, m);
+  cv.classList.remove("idle"); cv.style.animation = "none"; void cv.offsetWidth; cv.style.animation = "";
+  setTimeout(() => cv.classList.add("idle"), 520);
+  $("meetName").textContent = m.name;
+  $("meetRef").textContent = `${m.attack} ${m.dice} · Fiend Folio p. ${m.page}`;
+  $("meetDmg").textContent = `−${dmg}%`;
+  $("meetDmg").style.animation = "none"; void $("meetDmg").offsetWidth; $("meetDmg").style.animation = "";
+  buildBar($("meetBar")); setBar($("meetBar"), $("meetTxt"), S.hp + dmg);
+  setTimeout(() => setBar($("meetBar"), $("meetTxt"), S.hp), 380);
+  setBar($("hpBar"), $("hpTxt"), S.hp);
+  SFX.roar(); setTimeout(() => { SFX.hit(); fx("red"); shake(); }, 250);
+
+  const dead = S.hp <= 0;
+  $("meetMsg").textContent = dead ? "" : "Vous survivez au combat et poursuivez votre route.";
+  $("fleeBtn").style.display = dead ? "none" : "";
+  showOver("s-meet");
+  if(dead){ clearInterval(S.timerId); setTimeout(() => die(m), 1500); }   // arrêt immédiat de la partie
+}
+
+function flee(){
+  if(overlay !== "s-meet" || S.hp <= 0) return;
+  SFX.click(); hideOver(); advance();
+}
+
+function advance(){
+  S.i++;
+  if(S.i >= S.path.length) return win();
+  renderIntersection();
+}
+
+function die(m){
+  hideOver(); show("s-dead"); SFX.dead(); fx("red");
+  $("deadCause").textContent = `Tué par : ${m.name} · intersection ${S.i+1}/${S.path.length}`;
+  // gouttes de sang pixel
+  const box = $("s-dead");
+  box.querySelectorAll(".drip").forEach(d => d.remove());
+  for(let k=0;k<18;k++){
+    const d = document.createElement("div"); d.className = "drip";
+    d.style.left = Math.random()*100 + "%"; d.style.height = (20 + Math.random()*60) + "px";
+    d.style.animationDuration = (1.2 + Math.random()*2.2) + "s"; d.style.animationDelay = (Math.random()*1.2) + "s";
+    box.appendChild(d);
+  }
+}
+
+function win(){
+  clearInterval(S.timerId);
+  show("s-win"); SFX.win(); fx("white");
+  const time = fmt(Date.now() - S.t0);
+  const perfect = true; // toute erreur coûte ≥ 100 % : survivre = avoir trouvé LE chemin
+  $("winStats").innerHTML =
+    `Vie restante : <span style="color:var(--green)">${S.hp}%</span> · Temps : ${time}<br>` +
+    `Difficulté ${S.diff} · Intersections : ${S.path.length} · Monstres affrontés : ${S.hits.length}<br>` +
+    (perfect ? `<span style="color:var(--gold)">★ PARCOURS PARFAIT : VOUS AVEZ TROUVÉ LE SEUL CHEMIN ★</span>` : "");
+  // feu d'artifice pixel
+  const box = $("s-win"), cols = ["#ffd23f","#3dff7a","#3de8ff","#ff3dd8","#ff9a2e"];
+  let n = 0;
+  const burst = () => {
+    const cx = 15 + Math.random()*70, cy = 15 + Math.random()*45;
+    for(let k=0;k<26;k++){
+      const p = document.createElement("div"); p.className = "spark";
+      const a = Math.random()*Math.PI*2, r = 60 + Math.random()*120;
+      p.style.left = cx + "%"; p.style.top = cy + "%";
+      p.style.background = cols[Math.floor(Math.random()*cols.length)];
+      p.style.setProperty("--dx", Math.cos(a)*r + "px"); p.style.setProperty("--dy", Math.sin(a)*r + "px");
+      box.appendChild(p); setTimeout(() => p.remove(), 1700);
+    }
+    if(++n < 7 && $("s-win").classList.contains("on")) setTimeout(burst, 420);
+  };
+  burst();
+}
+
+function goHome(){ clearInterval(S.timerId); hideOver(); show("s-home"); SFX.click(); }
+
+/* ---------- Bestiaire ---------- */
+function openBook(){
+  SFX.click();
+  const list = $("bookList"); list.innerHTML = "";
+  let count = 0;
+  MONSTERS.forEach(m => {
+    const known = !!seen[m.id]; if(known) count++;
+    const c = document.createElement("div"); c.className = "card" + (known ? "" : " unk");
+    const cv = document.createElement("canvas");
+    if(known) drawSprite(cv, m);
+    c.appendChild(cv);
+    const t = document.createElement("div");
+    t.innerHTML = known
+      ? `<div class="n">${m.name}</div><div class="c">« ${m.clue} »</div><div class="d">−${dmgPct(m)}% · ${m.attack} ${m.dice} · p.${m.page}</div>`
+      : `<div class="n">???</div><div class="c">Pas encore rencontré.</div>`;
+    c.appendChild(t); list.appendChild(c);
+  });
+  $("bookCount").textContent = `${count}/33`;
+  showOver("s-book");
+}
+
+/* ---------- Branchements ---------- */
+$("dMinus").onclick = () => { SFX.click(); setDiff(S.diff-1); };
+$("dPlus").onclick  = () => { SFX.click(); setDiff(S.diff+1); };
+$("diffRange").oninput = e => setDiff(+e.target.value);
+$("startBtn").onclick = startGame;
+$("goL").onclick = () => choose("L");
+$("goR").onclick = () => choose("R");
+$("fleeBtn").onclick = flee;
+$("retryBtn").onclick = goHome;     // TRY AGAIN -> retour au choix de difficulté
+$("againBtn").onclick = goHome;
+$("bookBtn").onclick = openBook;
+$("bookClose").onclick = () => { SFX.click(); hideOver(); };
+$("helpBtn").onclick = () => { SFX.click(); showOver("s-help"); };
+$("helpClose").onclick = () => { SFX.click(); hideOver(); };
+$("muteBtn").onclick = () => {
+  muted = !muted; $("muteBtn").textContent = muted ? "SON:OFF" : "SON:ON";
+  try{ localStorage.setItem("33ff_mute", muted ? "1" : "0"); }catch(e){}
+  if(!muted){ ac(); SFX.click(); }
+};
+$("muteBtn").textContent = muted ? "SON:OFF" : "SON:ON";
+
+document.addEventListener("keydown", e => {
+  const k = e.key;
+  if($("s-game").classList.contains("on") && !overlay){
+    if(k === "ArrowLeft" || k === "a" || k === "A" || k === "q" || k === "Q") choose("L");
+    if(k === "ArrowRight" || k === "d" || k === "D") choose("R");
+  } else if(overlay === "s-meet" && (k === "Enter" || k === " ")){ e.preventDefault(); flee(); }
+  else if(overlay === "s-book" || overlay === "s-help"){ if(k === "Escape" || k === "Enter") hideOver(); }
+  else if($("s-home").classList.contains("on")){
+    if(k === "Enter") startGame();
+    if(k === "ArrowLeft") setDiff(S.diff-1);
+    if(k === "ArrowRight") setDiff(S.diff+1);
+  } else if(($("s-dead").classList.contains("on") || $("s-win").classList.contains("on")) && k === "Enter") goHome();
+});
+
+/* ---------- Démarrage ---------- */
+(function init(){
+  let d = 10; try{ d = +(localStorage.getItem("33ff_diff") || 10); }catch(e){}
+  setDiff(d || 10);
+  // Contrôle d'intégrité des données au chargement
+  console.assert(MONSTERS.length === 33, "Il faut exactement 33 monstres");
+  console.assert(new Set(MONSTERS.map(m=>m.clue)).size === 33, "Indices de monstres en double");
+  console.assert(SAFE_CLUES.length >= 33, "Pas assez d'indices sûrs");
+  console.assert(!SAFE_CLUES.some(c => MONSTERS.some(m => m.clue === c)), "Un indice sûr reprend un indice de monstre");
+})();
+</script>
+</body>
+</html>
